@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: qolhuman-db-dev
+    environment:
+      POSTGRES_USER: qoladmin
+      POSTGRES_PASSWORD: qolsecretpassword
+      POSTGRES_DB: qolhuman_dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - qolhuman_pgdata:/var/lib/postgresql/data
+    restart: unless-stopped
+
+volumes:
+  qolhuman_pgdata:

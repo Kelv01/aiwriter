@@ -1,0 +1,168 @@
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+// Better Auth - User Model (Extended with Qolhuman Billing & Words Tracking)
+model User {
+  id            String          @id @default(cuid())
+  email         String          @unique
+  name          String?
+  emailVerified Boolean         @default(false)
+  image         String?
+  
+  // Qolhuman custom plan credentials
+  plan          Plan            @default(FREE)
+  monthlyWords  Int             @default(2000) // Allocated monthly base limit based on plan
+  resetDate     DateTime        @default(now()) // Next monthly words reset date
+
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  // Better Auth Relations
+  sessions      Session[]
+  accounts      Account[]
+  
+  // Qolhuman Business Relations
+  usage         Usage?
+  subscriptions Subscription[]
+  transformations Transformation[]
+}
+
+// Better Auth - Session Model
+model Session {
+  id        String   @id @default(cuid())
+  expiresAt DateTime
+  token     String   @unique
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+}
+
+// Better Auth - Account Model (For OAuth Google/GitHub and Email credentials)
+model Account {
+  id                    String    @id @default(cuid())
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?   @db.Text
+  refreshToken          String?   @db.Text
+  idToken               String?   @db.Text
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?   @db.Text
+
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+// Better Auth - Verification Model
+model Verification {
+  id         String    @id @default(cuid())
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime? @default(now())
+  updatedAt  DateTime? @updatedAt
+
+  @@unique([identifier, value])
+}
+
+// Qolhuman - Usage Model (Tracks current billing cycle's consumed credits)
+model Usage {
+  id           String   @id @default(cuid())
+  userId       String   @unique
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  wordsUsed    Int      @default(0)
+  currentMonth Int      // 1-12
+  currentYear  Int      // e.g. 2026
+
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId])
+}
+
+// Qolhuman - Transformation Model (Text rewrite logs)
+model Transformation {
+  id            String   @id @default(cuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  originalText  String   @db.Text
+  humanizedText String   @db.Text
+
+  tone          Tone
+  level         Level
+
+  wordsUsed     Int
+  createdAt     DateTime @default(now())
+
+  @@index([userId])
+  @@index([userId, createdAt])
+}
+
+// Qolhuman - Subscription Model (Tracks active Stripe subscription details)
+model Subscription {
+  id                      String             @id @default(cuid())
+  userId                  String             @unique
+  user                    User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  provider                String             // e.g. "stripe"
+  providerCustomerId      String
+  providerSubscriptionId  String             @unique
+
+  plan                    Plan
+  status                  SubscriptionStatus
+
+  createdAt               DateTime           @default(now())
+
+  @@index([userId])
+  @@index([providerSubscriptionId])
+}
+
+// Enums
+enum Plan {
+  FREE
+  STARTER
+  PRO
+  UNLIMITED
+}
+
+enum Tone {
+  CASUAL
+  PROFESSIONAL
+  ACADEMIC
+  CONVERSATIONAL
+}
+
+enum Level {
+  LIGHT
+  MEDIUM
+  HEAVY
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAST_DUE
+  CANCELED
+  UNPAID
+  TRIALING
+  INACTIVE
+}
